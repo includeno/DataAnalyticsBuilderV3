@@ -1,6 +1,6 @@
 
 from fastapi import FastAPI, UploadFile, File, HTTPException, Form, Body
-from fastapi.responses import StreamingResponse
+from fastapi.responses import StreamingResponse, JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 import pandas as pd
 import numpy as np
@@ -35,6 +35,11 @@ logging.basicConfig(
 logger = logging.getLogger("backend")
 
 app = FastAPI()
+
+
+@app.exception_handler(ValueError)
+async def value_error_handler(_request, exc: ValueError):
+    return JSONResponse(status_code=400, content={"detail": str(exc)})
 
 app.add_middleware(
     CORSMiddleware,

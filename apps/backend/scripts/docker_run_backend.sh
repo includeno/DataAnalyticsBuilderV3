@@ -25,6 +25,7 @@ RUN_ARGS=(
   -p "${HOST_PORT}:${CONTAINER_PORT}"
   -v "${DATA_DIR}:/app/backend/data"
   -v "${LOG_DIR}:/app/backend/logs"
+  -e "BACKEND_DATA_ROOT=/app/backend/data"
   -e "BACKEND_LOG_PATH=/app/backend/logs/backend.log"
 )
 

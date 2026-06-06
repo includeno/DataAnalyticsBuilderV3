@@ -8,6 +8,7 @@ services:
     ports:
       - "8000:8000"
     environment:
+      BACKEND_DATA_ROOT: /app/backend/data
       BACKEND_LOG_PATH: /app/backend/logs/backend.log
     volumes:
       - ./data:/app/backend/data

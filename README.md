@@ -18,6 +18,8 @@ The root `DataModelBuildeV2-main` and `knime-ui-releases-STS` directories are ig
 
 Docker configuration belongs to `apps/backend` because the container image only packages the FastAPI backend. The compose volumes map local backend runtime data to `/app/backend/data` and logs to `/app/backend/logs` inside the container.
 
+Backend data isolation is rooted at `BACKEND_DATA_ROOT` when set, otherwise `apps/backend/data`. `SESSION_STORAGE_DIR` can select a sessions subdirectory, but it must resolve inside the data root.
+
 ## Commands
 
 Run app commands from the repository root:

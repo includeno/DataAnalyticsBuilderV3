@@ -22,6 +22,11 @@ def _patch_storage_env(monkeypatch, tmp_path: Path, is_test_env: bool):
 def test_path_helpers_and_config_reading(monkeypatch, tmp_path: Path):
     data_root = _patch_storage_env(monkeypatch, tmp_path, is_test_env=False)
 
+    custom_root = tmp_path / "custom_data_root"
+    monkeypatch.setenv("BACKEND_DATA_ROOT", str(custom_root))
+    assert storage_module._load_data_root() == str(custom_root)
+    monkeypatch.delenv("BACKEND_DATA_ROOT", raising=False)
+
     with pytest.raises(ValueError):
         storage_module._normalize_relative_path("../bad")
     with pytest.raises(ValueError):
@@ -50,9 +55,13 @@ def test_load_sessions_dir_and_save_sessions_dir(monkeypatch, tmp_path: Path):
     monkeypatch.setenv("SESSION_STORAGE_DIR", "sessions_x")
     assert storage_module.load_sessions_dir() == str(data_root / "sessions_x")
 
-    abs_sessions = str(tmp_path / "abs_sessions")
+    abs_sessions = str(data_root / "abs_sessions")
     monkeypatch.setenv("SESSION_STORAGE_DIR", abs_sessions)
     assert storage_module.load_sessions_dir() == abs_sessions
+
+    monkeypatch.setenv("SESSION_STORAGE_DIR", str(tmp_path / "outside_sessions"))
+    with pytest.raises(ValueError):
+        storage_module.load_sessions_dir()
 
     monkeypatch.delenv("SESSION_STORAGE_DIR", raising=False)
     cfg = Path(storage_module.SESSION_STORAGE_CONFIG)
@@ -99,9 +108,26 @@ def test_session_storage_json_fallbacks_and_helpers(monkeypatch, tmp_path: Path)
     assert saved_index == [{"id": "t1"}]
 
     assert ss._resolve_dataset_file_path(sid, {}) is None
-    assert ss._resolve_dataset_file_path(sid, {"file": "/tmp/a.parquet"}) == "/tmp/a.parquet"
+    assert ss._resolve_dataset_file_path(sid, {"file": "/tmp/a.parquet"}) is None
+    assert ss._resolve_dataset_file_path(sid, {"file": "../a.parquet"}) is None
     rel = ss._resolve_dataset_file_path(sid, {"file": "datasets/a.parquet"})
     assert rel.endswith("/datasets/a.parquet")
+    abs_inside = Path(ss._get_datasets_dir(sid)) / "inside.parquet"
+    assert ss._resolve_dataset_file_path(sid, {"file": str(abs_inside)}) == str(abs_inside)
+
+
+def test_session_ids_are_confined_to_sessions_dir(monkeypatch, tmp_path: Path):
+    data_root = _patch_storage_env(monkeypatch, tmp_path, is_test_env=True)
+    ss = storage_module.SessionStorage()
+
+    ss.create_session("sess_safe-1")
+    assert (data_root / "sessions" / "sess_safe-1").exists()
+
+    for bad_id in ("../escape", "nested/session", "", "a" * 129):
+        with pytest.raises(ValueError):
+            ss.create_session(bad_id)
+
+    assert not (data_root / "escape").exists()
 
 
 def test_clear_metadata_and_state_branches(monkeypatch, tmp_path: Path):
@@ -109,7 +135,7 @@ def test_clear_metadata_and_state_branches(monkeypatch, tmp_path: Path):
     ss = storage_module.SessionStorage()
 
     # clear() else branch when sessions_dir does not exist
-    missing_dir = tmp_path / "missing_sessions"
+    missing_dir = Path(storage_module.DATA_ROOT) / "missing_sessions"
     ss.set_sessions_dir(str(missing_dir))
     if missing_dir.exists():
         os.rmdir(missing_dir)

@@ -12,9 +12,16 @@ from typing import List, Dict, Optional, Any
 from sql_utils import quote_identifier, is_reserved_identifier
 
 REPO_ROOT = os.path.abspath(os.path.dirname(__file__))
-DATA_ROOT = os.path.join(REPO_ROOT, "data")
 BACKEND_ENV = (os.environ.get("BACKEND_ENV") or "production").strip().lower()
 IS_TEST_ENV = BACKEND_ENV == "test" or bool(os.environ.get("PYTEST_CURRENT_TEST"))
+
+
+def _load_data_root() -> str:
+    configured = os.environ.get("BACKEND_DATA_ROOT") or os.environ.get("DATA_ROOT")
+    return os.path.abspath(configured) if configured else os.path.join(REPO_ROOT, "data")
+
+
+DATA_ROOT = _load_data_root()
 DEFAULT_SESSIONS_DIR = os.path.join(DATA_ROOT, "sessions_test" if IS_TEST_ENV else "sessions")
 SESSION_STORAGE_CONFIG = os.environ.get(
     "SESSION_STORAGE_CONFIG_PATH",
@@ -28,6 +35,27 @@ DATASETS_DIRNAME = "datasets"
 DATASETS_INDEX = "datasets.json"
 SQL_HISTORY_FILE = "sql_history.json"
 IMPORT_HISTORY_FILE = "import_history.json"
+SESSION_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
+
+
+def _is_under(base: str, path: str) -> bool:
+    base_abs = os.path.abspath(base)
+    path_abs = os.path.abspath(path)
+    return os.path.commonpath([base_abs, path_abs]) == base_abs
+
+
+def _ensure_under(base: str, path: str, label: str) -> str:
+    abs_path = os.path.abspath(path)
+    if not _is_under(base, abs_path):
+        raise ValueError(f"{label} must be under data directory")
+    return abs_path
+
+
+def validate_session_id(session_id: str) -> str:
+    session = (session_id or "").strip()
+    if not SESSION_ID_RE.fullmatch(session):
+        raise ValueError("Invalid session id")
+    return session
 
 
 def _ensure_data_root():
@@ -48,16 +76,12 @@ def resolve_data_subdir(path: str) -> str:
     _ensure_data_root()
     rel = _normalize_relative_path(path)
     abs_path = os.path.abspath(os.path.join(DATA_ROOT, rel))
-    if os.path.commonpath([DATA_ROOT, abs_path]) != DATA_ROOT:
-        raise ValueError("Path must be under data directory")
-    return abs_path
+    return _ensure_under(DATA_ROOT, abs_path, "Path")
 
 
 def to_data_relative(path: str) -> str:
     _ensure_data_root()
-    abs_path = os.path.abspath(path)
-    if os.path.commonpath([DATA_ROOT, abs_path]) != DATA_ROOT:
-        raise ValueError("Path must be under data directory")
+    abs_path = _ensure_under(DATA_ROOT, path, "Path")
     rel = os.path.relpath(abs_path, DATA_ROOT)
     return "" if rel == "." else rel.replace("\\", "/")
 
@@ -82,7 +106,9 @@ def load_sessions_dir() -> str:
 
     env_override = os.environ.get("SESSION_STORAGE_DIR")
     if env_override:
-        return resolve_data_subdir(env_override) if not os.path.isabs(env_override) else env_override
+        if os.path.isabs(env_override):
+            return _ensure_under(DATA_ROOT, env_override, "SESSION_STORAGE_DIR")
+        return resolve_data_subdir(env_override)
 
     if IS_TEST_ENV:
         return DEFAULT_SESSIONS_DIR
@@ -107,16 +133,19 @@ def save_sessions_dir(path: str):
     if IS_TEST_ENV:
         return
     rel = to_data_relative(path)
+    config_dir = os.path.dirname(SESSION_STORAGE_CONFIG)
+    if config_dir:
+        os.makedirs(config_dir, exist_ok=True)
     with open(SESSION_STORAGE_CONFIG, "w") as f:
         json.dump({"sessionsDir": rel or "sessions"}, f, indent=2)
 
 class SessionStorage:
     def __init__(self):
-        self.sessions_dir = load_sessions_dir()
+        self.sessions_dir = _ensure_under(DATA_ROOT, load_sessions_dir(), "Sessions directory")
         os.makedirs(self.sessions_dir, exist_ok=True)
 
     def set_sessions_dir(self, sessions_dir: str):
-        self.sessions_dir = sessions_dir
+        self.sessions_dir = _ensure_under(DATA_ROOT, sessions_dir, "Sessions directory")
         os.makedirs(self.sessions_dir, exist_ok=True)
 
     def clear(self):
@@ -135,7 +164,11 @@ class SessionStorage:
             os.makedirs(self.sessions_dir, exist_ok=True)
 
     def _get_session_path(self, session_id: str) -> str:
-        return os.path.join(self.sessions_dir, session_id)
+        session = validate_session_id(session_id)
+        path = os.path.abspath(os.path.join(self.sessions_dir, session))
+        if not _is_under(self.sessions_dir, path):
+            raise ValueError("Session path must be under sessions directory")
+        return path
 
     def _get_db_path(self, session_id: str) -> str:
         return os.path.join(self._get_session_path(session_id), "database.db")
@@ -253,9 +286,15 @@ class SessionStorage:
         rel_path = dataset_entry.get("file")
         if not rel_path:
             return None
+        rel_path = str(rel_path)
+        session_path = self._get_session_path(session_id)
         if os.path.isabs(rel_path):
-            return rel_path
-        return os.path.join(self._get_session_path(session_id), rel_path)
+            abs_path = os.path.abspath(rel_path)
+        else:
+            abs_path = os.path.abspath(os.path.join(session_path, rel_path))
+        if not _is_under(session_path, abs_path):
+            return None
+        return abs_path
 
     def _ensure_duckdb_views(self, session_id: str):
         datasets = self._load_datasets_index(session_id)
@@ -298,6 +337,10 @@ class SessionStorage:
         sessions = []
         if os.path.exists(self.sessions_dir):
             for name in os.listdir(self.sessions_dir):
+                try:
+                    validate_session_id(name)
+                except ValueError:
+                    continue
                 path = os.path.join(self.sessions_dir, name)
                 if os.path.isdir(path):
                     # Get metadata for display name

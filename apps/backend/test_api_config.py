@@ -104,6 +104,9 @@ def test_session_storage_endpoints(tmp_path: Path, monkeypatch):
     assert select_res.status_code == 200
     assert storage.sessions_dir.endswith("sessions_alt")
 
+    bad_create = client.post("/config/session_storage/create", json={"path": "../outside"})
+    assert bad_create.status_code == 400
+
 
 def test_session_storage_switches_sessions(tmp_path: Path, monkeypatch):
     data_root = tmp_path / "data"
@@ -149,3 +152,27 @@ def test_session_storage_switches_sessions(tmp_path: Path, monkeypatch):
         assert all(s["sessionId"] != session_b for s in list_a2)
     finally:
         storage.set_sessions_dir(str(sessions_a))
+
+
+def test_invalid_session_id_cannot_escape_storage(tmp_path: Path, monkeypatch):
+    data_root = tmp_path / "data"
+    sessions_default = data_root / "sessions"
+
+    monkeypatch.setattr(storage_module, "DATA_ROOT", str(data_root))
+    monkeypatch.setattr(storage_module, "DEFAULT_SESSIONS_DIR", str(sessions_default))
+    monkeypatch.setattr(storage_module, "SESSION_STORAGE_CONFIG", str(tmp_path / "session_storage.json"))
+
+    os.makedirs(data_root, exist_ok=True)
+    storage.set_sessions_dir(str(sessions_default))
+
+    upload_res = client.post(
+        "/upload",
+        files={"file": ("people.csv", "id,name\n1,Alice", "text/csv")},
+        data={"sessionId": "../outside", "name": "people"},
+    )
+    assert upload_res.status_code == 200
+    assert "Invalid session id" in upload_res.json()["error"]
+    assert not (tmp_path / "outside").exists()
+
+    state_res = client.get("/sessions/..%2Foutside/state")
+    assert state_res.status_code in (400, 404)
