@@ -1,0 +1,15 @@
+services:
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: dataflow-backend:latest
+    container_name: dataflow-backend
+    ports:
+      - "8000:8000"
+    environment:
+      BACKEND_LOG_PATH: /app/backend/logs/backend.log
+    volumes:
+      - ./data:/app/backend/data
+      - ./logs:/app/backend/logs
+    restart: unless-stopped

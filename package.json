@@ -1,0 +1,31 @@
+{
+  "name": "data-analytics-builder-v3",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "npm --prefix apps/frontend run dev",
+    "dev:aistudio": "npm --prefix apps/frontend run dev:aistudio",
+    "backend": "cd apps/backend && BACKEND_ENV=production python -m uvicorn main:app --reload --port 8000",
+    "backend:test": "cd apps/backend && BACKEND_ENV=test python -m uvicorn main:app --reload --port 8000",
+    "build": "./scripts/build_web.sh",
+    "build:web": "./scripts/build_web.sh",
+    "build:tauri": "./scripts/build_tauri.sh",
+    "build:docker": "npm run docker:build",
+    "preview": "npm --prefix apps/frontend run preview",
+    "tauri": "npm --prefix apps/frontend run tauri",
+    "check:types": "npm --prefix apps/frontend run check:types",
+    "lint": "npm --prefix apps/frontend run lint",
+    "test": "npm run test:frontend",
+    "test:frontend": "npm --prefix apps/frontend run test:frontend",
+    "test:backend": "cd apps/backend && BACKEND_ENV=test pytest -q",
+    "test:ci": "npm run test:frontend && npm run test:backend",
+    "test:e2e": "npm --prefix apps/frontend run test:e2e",
+    "docker:build": "cd apps/backend && ./scripts/docker_build_backend.sh",
+    "docker:run": "cd apps/backend && ./scripts/docker_run_backend.sh",
+    "docker:compose:up": "cd apps/backend && ./scripts/docker_compose_up.sh",
+    "docker:compose:down": "cd apps/backend && ./scripts/docker_compose_down.sh",
+    "docker:compose:logs": "cd apps/backend && ./scripts/docker_compose_logs.sh",
+    "docker:package": "cd apps/backend && ./scripts/docker_package_backend.sh",
+    "package:release": "cd apps/backend && ./scripts/package_release.sh"
+  }
+}
